@@ -1,0 +1,13 @@
+# local env / secrets
+.env
+.env.local
+
+# runtime
+*.log
+*.pid
+node_modules/
+
+# local state/cache
+.xian-agent-relay-cache.json
+*.cache
+.DS_Store
