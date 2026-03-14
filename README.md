@@ -10,6 +10,7 @@
 - `.env.example`
 - `scripts/start-backend.sh`
 - `scripts/preflight.sh`
+- `scripts/doctor.sh`（隐私+连通性体检）
 
 ## 1) 准备条件
 
@@ -54,12 +55,47 @@ python3 -m http.server 8000
 2. 后端 `/api/market/health` 是否可用
 3. 快照 `/api/market/snapshot?noWarm=1` 是否可用
 
-## 安全发布建议
+## 6) 一键体检（隐私优先）
 
-- 仅本地监听：`HOST=127.0.0.1`
-- 限制 CORS：`ALLOW_ORIGIN=http://127.0.0.1:8000`
-- 永不提交：token、日志、缓存、会话文件
-- 演示视频中避免出现本机路径和敏感配置
+```bash
+./scripts/doctor.sh
+```
+
+会检查：
+- 是否误把后端绑定到公网地址（非 127.0.0.1）
+- token 是否缺失
+- gateway / backend / snapshot 是否可用
+- 并给出修复提示
+
+---
+
+## 常见问题（小白版）
+
+1) **面板能打开，但没行情 / 不更新**
+- 先看后端是否启动：`./scripts/start-backend.sh`
+- 再跑：`./scripts/preflight.sh`
+
+2) **提示 token 错误 / 401**
+- 检查 `.env` 里的 `OPENCLAW_GATEWAY_TOKEN` 是否填了你本机的值
+
+3) **服务Agent偶尔变成 cache / stale-fallback**
+- 网络抖动或技能超时时属于正常降级
+- 系统会优先保证可玩性，不会直接中断
+
+4) **别人拿到仓库后跑不起来**
+- 让对方按 README 重走：`.env` 配置 → 启动后端 → preflight/doctor
+
+---
+
+## 隐私安全发布清单（务必）
+
+- [x] 仅本地监听：`HOST=127.0.0.1`
+- [x] 限制 CORS：`ALLOW_ORIGIN=http://127.0.0.1:8000`
+- [x] 永不提交：`.env`、token、日志、缓存、会话文件
+- [x] 不在截图/录屏中暴露 token、本机路径、终端历史
+- [x] 若必须分享日志，先手动打码敏感字段
+
+> `start-backend.sh` 默认会拒绝非本地 HOST（除非你显式设置 `ALLOW_NON_LOCAL_BIND=1`）。
 
 ## GitHub 发布流程（推荐）
 
@@ -69,4 +105,3 @@ git add .
 git commit -m "feat: publish public template"
 # 然后关联你的 GitHub 仓库并 push
 ```
-

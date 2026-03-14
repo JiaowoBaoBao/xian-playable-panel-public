@@ -1,6 +1,8 @@
 # local env / secrets
 .env
 .env.local
+.env.*
+!.env.example
 
 # runtime
 *.log

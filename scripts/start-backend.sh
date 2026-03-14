@@ -14,5 +14,15 @@ if [[ -z "${OPENCLAW_GATEWAY_TOKEN:-}" || "${OPENCLAW_GATEWAY_TOKEN}" == "__PUT_
   exit 1
 fi
 
-echo "[xian] starting backend on http://${HOST:-127.0.0.1}:${PORT:-8787}"
+BIND_HOST="${HOST:-127.0.0.1}"
+if [[ "${ALLOW_NON_LOCAL_BIND:-0}" != "1" ]]; then
+  if [[ "$BIND_HOST" != "127.0.0.1" && "$BIND_HOST" != "localhost" && "$BIND_HOST" != "::1" ]]; then
+    echo "[ERROR] Refuse to bind non-local host: $BIND_HOST"
+    echo "        For privacy safety, use HOST=127.0.0.1 (recommended)."
+    echo "        If you fully understand the risk, set ALLOW_NON_LOCAL_BIND=1 to override."
+    exit 1
+  fi
+fi
+
+echo "[xian] starting backend on http://${BIND_HOST}:${PORT:-8787}"
 node xian-market-backend.mjs
