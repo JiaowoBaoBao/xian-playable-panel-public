@@ -64,7 +64,7 @@
     .left-reactions{margin-top:auto !important}
     .bubble{padding:7px 10px;border-radius:10px;background:#0b1430;border:1px solid #30447a}
     .bubble .name{color:#8db1ff;font-weight:700;margin-right:6px}
-    #alert,#rumor{white-space:pre-line;line-height:1.5}
+    #alert,#rumor,#skillEvidence,#conflictExplain,#stabilityStats{white-space:pre-line;line-height:1.5}
     .bonus-note{font-size:13px;color:#e8eeff;opacity:.92;margin-top:2px}
     .runtime-notice{margin-bottom:10px;border-color:#5c4a2d;background:linear-gradient(180deg,#2a1f12,#1f170d)}
 
@@ -193,6 +193,9 @@
             <div id="failedRules" class="item small" style="margin-top:7px">failedRules：-</div>
             <div id="dataHealth" class="item small" style="margin-top:7px">数据健康：-</div>
             <div id="confidence" class="item small" style="margin-top:7px">可信度：-</div>
+            <div id="skillEvidence" class="item small" style="margin-top:7px">币安Skill六源评分：-</div>
+            <div id="conflictExplain" class="item small" style="margin-top:7px">决策冲突解释：-</div>
+            <div id="stabilityStats" class="item small" style="margin-top:7px">稳定性统计：-</div>
           </div>
         </section>
 
@@ -269,6 +272,7 @@
             <div class="help-list small">
               <div class="help-item"><b>查看：</b>复盘总结 / 回合差异 / 赛季战报 / 查看规则状态</div>
               <div class="help-item"><b>存档：</b>存档 / 导出存档 / 导入存档 / 导出文字复盘包</div>
+              <div class="help-item"><b>币安六源Skills：</b>crypto-market-rank / query-token-info / query-token-audit / trading-signal / meme-rush / query-address-info</div>
               <div class="help-item"><b>高影响操作：</b>封盘（结束本赛季） / 重置（清空本地存档）</div>
             </div>
           </div>
@@ -313,6 +317,17 @@
     settleLose:[["李守衡","止损不是失败，是续命。"],["韩若规","回撤可控，道心别乱。"],["林静妍","先稳住，再找下一段行情。"]]
   };
 
+  const AFFINITY_BASE = {"王破军":10,"李守衡":10,"张明鉴":10,"林静妍":10,"许轻盈":10,"韩若规":10};
+  const AFFINITY_KEYS = Object.keys(AFFINITY_BASE);
+  const AFFINITY_LEGACY_MAP = {
+    "陆沉":"王破军",
+    "沈砚":"李守衡",
+    "顾星河":"张明鉴",
+    "苏清岚":"林静妍",
+    "宁鸢":"许轻盈",
+    "白芷":"韩若规"
+  };
+
   const TREASURE_POOL = [
     {id:"T001",name:"破军刃",slot:"weapon",cost:1800,xpReq:120,effect:"冲关仓位+2%",sideEffect:"心魔负荷+1/回合",mods:{stakeMul:0.02}},
     {id:"T002",name:"玄龟甲",slot:"armor",cost:1600,xpReq:90,effect:"保命线额外+1%",sideEffect:"出手犹豫（机缘-1）",mods:{slBuff:0.01}},
@@ -352,7 +367,7 @@
       dataHealth:{status:"OK",confidence:"A",sources:{rank:"OK",token:"OK",audit:"OK",signal:"OK",meme:"OK",address:"OK"}},
       player:{cash:10000,dao:60,xp:0,holding:null,holdings:[]},
       social:{
-        affinity:{"王破军":10,"李守衡":10,"张明鉴":10,"林静妍":10,"许轻盈":10,"韩若规":10},
+        affinity:Object.assign({}, AFFINITY_BASE),
         lastChanges:[]
       },
       treasure:{
@@ -398,7 +413,7 @@
           cash:10000,
           holdings:[],
           logs:[],
-          metrics:{trades:0,wins:0,losses:0,realizedPnl:0,equityPeak:10000,maxDrawdownPct:0,lastReport:""}
+          metrics:{trades:0,wins:0,losses:0,realizedPnl:0,equityPeak:10000,maxDrawdownPct:0,lastReport:"",rewardLast:0,rewardScore:0,rewardAvg:0,rewardSamples:0,rewardBest:0,rewardWorst:0}
         },
         memory:{shortTerm:[],reviewHistory:[],longTerm:[],lastReviewTurn:0},
         agent:{enabled:true,lastRoute:"rules",lastError:"",lastLatencyMs:0,lastOkAt:0,cacheAt:0,cacheUsedAt:0,cacheDecision:null,failStreak:0,cooldownUntil:0,lastFetchAt:0,lastFetchTurn:0,lastTopSymbol:"",lastHoldingsSig:"",lastDecisionSource:"rules",lastReason:"",reasonRepeat:0}
@@ -438,7 +453,7 @@
     s.player.holdings = s.player.holdings.slice(0, MAX_HOLDINGS);
     s.player.holding = s.player.holdings[0] || null;
     s.social = Object.assign(base.social, s.social || {});
-    s.social.affinity = Object.assign(base.social.affinity, (s.social||{}).affinity || {});
+    s.social.affinity = normalizeAffinityMap((s.social||{}).affinity || {});
     s.social.lastChanges = Array.isArray(s.social.lastChanges) ? s.social.lastChanges : [];
     s.treasure = Object.assign(base.treasure, s.treasure || {});
     s.treasure.shop = Object.assign(base.treasure.shop, (s.treasure||{}).shop || {});
@@ -962,6 +977,26 @@
     return map[s] || s;
   }
 
+  function normalizeAffinityMap(rawAffinity){
+    const raw = rawAffinity && typeof rawAffinity === "object" ? rawAffinity : {};
+    const out = Object.assign({}, AFFINITY_BASE);
+
+    AFFINITY_KEYS.forEach(name=>{
+      const v = Number(raw[name]);
+      if(Number.isFinite(v)) out[name] = v;
+    });
+
+    Object.entries(AFFINITY_LEGACY_MAP).forEach(([legacyName, canonicalName])=>{
+      const oldV = Number(raw[legacyName]);
+      if(!Number.isFinite(oldV)) return;
+      const current = Number(raw[canonicalName]);
+      const currentIsBaseLike = !Number.isFinite(current) || current === AFFINITY_BASE[canonicalName] || current === 0;
+      if(currentIsBaseLike) out[canonicalName] = oldV;
+    });
+
+    return out;
+  }
+
   function resetAffinityRound(){
     state.runtime.affinityDeltaMap = {};
     state.social.lastChanges = [];
@@ -969,15 +1004,19 @@
   }
 
   function pushAffinity(name, delta, reason){
-    if(!state.social.affinity.hasOwnProperty(name)) return;
-    const prevRoundDelta = Number(state.runtime.affinityDeltaMap[name] || 0);
+    const canonicalName = AFFINITY_KEYS.includes(name) ? name : (AFFINITY_LEGACY_MAP[name] || name);
+    if(!AFFINITY_KEYS.includes(canonicalName)) return;
+    if(!state.social.affinity || typeof state.social.affinity !== "object") state.social.affinity = Object.assign({}, AFFINITY_BASE);
+    if(!Number.isFinite(Number(state.social.affinity[canonicalName]))) state.social.affinity[canonicalName] = Number(AFFINITY_BASE[canonicalName]||0);
+
+    const prevRoundDelta = Number(state.runtime.affinityDeltaMap[canonicalName] || 0);
     const targetRoundDelta = clamp(prevRoundDelta + Number(delta||0), -6, 6);
     const apply = targetRoundDelta - prevRoundDelta;
     if(Math.abs(apply) < 1e-9) return;
 
-    state.runtime.affinityDeltaMap[name] = targetRoundDelta;
-    state.social.affinity[name] = clamp((state.social.affinity[name]||10) + apply, 0, 100);
-    state.social.lastChanges.push({name, delta: Number(apply.toFixed(2)), reason});
+    state.runtime.affinityDeltaMap[canonicalName] = targetRoundDelta;
+    state.social.affinity[canonicalName] = Number(state.social.affinity[canonicalName]||0) + apply;
+    state.social.lastChanges.push({name: canonicalName, delta: Number(apply.toFixed(2)), reason});
     state.social.lastChanges = state.social.lastChanges.slice(-8);
     state.runtime.lastAffinitySummary = "好感变化：" + state.social.lastChanges
       .map(x=>`${x.name}${x.delta>=0?"+":""}${x.delta}（${x.reason}）`).join("；");
@@ -1016,7 +1055,7 @@
     sa.account.cash = Number.isFinite(Number(sa.account.cash)) ? Number(sa.account.cash) : 10000;
     sa.account.holdings = Array.isArray(sa.account.holdings) ? sa.account.holdings.filter(Boolean).slice(0, MAX_HOLDINGS) : [];
     sa.account.logs = Array.isArray(sa.account.logs) ? sa.account.logs : [];
-    sa.account.metrics = Object.assign({trades:0,wins:0,losses:0,realizedPnl:0,equityPeak:10000,maxDrawdownPct:0,lastReport:""}, sa.account.metrics || {});
+    sa.account.metrics = Object.assign({trades:0,wins:0,losses:0,realizedPnl:0,equityPeak:10000,maxDrawdownPct:0,lastReport:"",rewardLast:0,rewardScore:0,rewardAvg:0,rewardSamples:0,rewardBest:0,rewardWorst:0}, sa.account.metrics || {});
     sa.memory = Object.assign({shortTerm:[],reviewHistory:[],longTerm:[],lastReviewTurn:0}, sa.memory || {});
     sa.memory.shortTerm = Array.isArray(sa.memory.shortTerm) ? sa.memory.shortTerm : [];
     sa.memory.reviewHistory = Array.isArray(sa.memory.reviewHistory) ? sa.memory.reviewHistory : [];
@@ -1094,6 +1133,65 @@
     return equity;
   }
 
+  function applyServiceReward({top, action, executed, route, decisionSource, profile, autoClosed, equityBefore, equityAfter, realizedBefore, maxDdBefore}){
+    const sa = ensureServiceAgentState();
+    const mt = sa.account.metrics || {};
+
+    const realizedNow = Number(mt.realizedPnl||0);
+    const maxDdNow = Number(mt.maxDrawdownPct||0);
+    const pnlDelta = realizedNow - Number(realizedBefore||0);
+    const equityDelta = Number(equityAfter||0) - Number(equityBefore||0);
+    const ddDelta = Math.max(0, maxDdNow - Number(maxDdBefore||0));
+
+    const pnlNorm = clamp(pnlDelta / 80, -2.5, 2.5);
+    const equityNorm = clamp(equityDelta / 80, -2.5, 2.5);
+
+    let reward = pnlNorm * 2.8 + equityNorm * 1.8 - ddDelta * 0.32;
+
+    const routeTxt = String(route || "");
+    if(/service:agent-(stale|cache)-fallback|service:agent-cooldown-cache/.test(routeTxt)) reward -= 1.2;
+    else if(/service:agent-cache|service:agent-stale/.test(routeTxt)) reward -= 0.4;
+
+    if(String(executed||"").includes("仓位/重复限制")) reward -= 0.8;
+
+    if(top && profile){
+      const topAdj = Number(top.adj || top.total || 0);
+      const topRisk = Number(top.risk || 0);
+      if(action === "冲关"){
+        if(topRisk <= Number(profile.maxRisk||40) && topAdj >= Number(profile.attackAdj||68)) reward += 0.8;
+        else reward -= 0.9;
+      }else if(action === "小试"){
+        if(topRisk <= Number(profile.maxRisk||40) + 8 && topAdj >= Number(profile.probeAdj||54)) reward += 0.5;
+        else reward -= 0.5;
+      }else if(action === "观望"){
+        if(topRisk >= Number(profile.maxRisk||40) + 6) reward += 0.45;
+      }
+    }
+
+    if(Array.isArray(autoClosed) && autoClosed.length){
+      const closePnl = autoClosed.reduce((a,x)=>a+Number(x?.pnl||0),0);
+      reward += clamp(closePnl / 140, -1.2, 1.2);
+    }
+
+    if(decisionSource === "agent") reward += 0.15;
+
+    reward = Number(clamp(reward, -6, 6).toFixed(2));
+
+    mt.rewardLast = reward;
+    mt.rewardScore = Number((Number(mt.rewardScore||0) + reward).toFixed(2));
+    mt.rewardSamples = Number(mt.rewardSamples||0) + 1;
+    mt.rewardAvg = Number((Number(mt.rewardScore||0) / Math.max(1, Number(mt.rewardSamples||1))).toFixed(2));
+    mt.rewardBest = Number(mt.rewardSamples<=1 ? reward : Math.max(Number(mt.rewardBest||reward), reward).toFixed(2));
+    mt.rewardWorst = Number(mt.rewardSamples<=1 ? reward : Math.min(Number(mt.rewardWorst||reward), reward).toFixed(2));
+
+    return {
+      reward,
+      pnlDelta: Number(pnlDelta.toFixed(2)),
+      equityDelta: Number(equityDelta.toFixed(2)),
+      ddDelta: Number(ddDelta.toFixed(3))
+    };
+  }
+
   function serviceOpenPos(top, action){
     const sa = ensureServiceAgentState();
     const hs = sa.account.holdings;
@@ -1156,6 +1254,46 @@
     return closes.filter(Boolean);
   }
 
+  function evaluateServiceRebalance(target, profile, action="小试"){
+    const sa = ensureServiceAgentState();
+    const hs = sa.account.holdings || [];
+    if(!target || !hs.length) return {should:false, reason:"缺少可比较样本"};
+
+    const targetSymbol = String(target.symbol||"").toUpperCase();
+    if(!targetSymbol) return {should:false, reason:"目标标的无效"};
+    if(hs.some(h=>String(h.symbol||"").toUpperCase()===targetSymbol)) return {should:false, reason:`已持有${targetSymbol}`};
+
+    const targetSc = score(target);
+    const targetAdj = Number.isFinite(Number(target.adj)) ? Number(target.adj) : Number(targetSc.total||0);
+    const targetRisk = Number.isFinite(Number(target.risk)) ? Number(target.risk) : Number(targetSc.risk||55);
+
+    let weakest = null;
+    hs.forEach(h=>{
+      const row = (state.market||[]).find(x=>String(x.symbol||"").toUpperCase()===String(h.symbol||"").toUpperCase()) || h;
+      const sc = score(row);
+      const entry = Number(h.entry||0);
+      const px = Number(row.price||entry);
+      const pnlPct = entry>0 ? ((px-entry)/entry)*100 : 0;
+      const holdingScore = Number(sc.total||0) + pnlPct*0.16;
+      if(!weakest || holdingScore < weakest.holdingScore){
+        weakest = {symbol:String(h.symbol||""), holdingScore, pnlPct};
+      }
+    });
+
+    if(!weakest) return {should:false, reason:"找不到可替换仓位"};
+
+    const edge = targetAdj - Number(weakest.holdingScore||0);
+    const minEdge = action === "冲关" ? 10 : 8;
+    const riskCap = Number(profile?.maxRisk||40) + (action === "冲关" ? 6 : 10);
+    const should = edge >= minEdge && targetRisk <= riskCap;
+
+    const reason = should
+      ? `目标优势${fmt(edge,1)}且风险${fmt(targetRisk,1)}≤${fmt(riskCap,1)}`
+      : `目标优势不足（优势${fmt(edge,1)}，风险${fmt(targetRisk,1)}）`;
+
+    return {should, reason, outSymbol:weakest.symbol, targetSymbol, edge, targetRisk, riskCap};
+  }
+
   function buildServiceRuleDecision(sa, top, profile){
     let action = "观望";
     let reason = "暂无足够信号";
@@ -1205,6 +1343,10 @@
     if(!sa.enabled) return;
 
     const profile = getServiceGoalProfile(sa.goal);
+    const mt = sa.account.metrics || {};
+    const realizedBefore = Number(mt.realizedPnl||0);
+    const maxDdBefore = Number(mt.maxDrawdownPct||0);
+    const equityBefore = getServiceEquity();
     const autoClosed = serviceAutoSettle();
     const top = state.top3[0];
     const ruleDecision = buildServiceRuleDecision(sa, top, profile);
@@ -1231,6 +1373,8 @@
           })),
           realizedPnl: Number(Number(sa.account?.metrics?.realizedPnl||0).toFixed(4)),
           maxDrawdownPct: Number(Number(sa.account?.metrics?.maxDrawdownPct||0).toFixed(4)),
+          rewardAvg: Number(Number(sa.account?.metrics?.rewardAvg||0).toFixed(4)),
+          rewardLast: Number(Number(sa.account?.metrics?.rewardLast||0).toFixed(4)),
           trades: Number(sa.account?.metrics?.trades||0)
         },
         top3: (state.top3||[]).slice(0,3).map(t=>({
@@ -1410,18 +1554,62 @@
         executed = "观望（无可用标的）";
       }else{
         const ok = serviceOpenPos(target, action);
-        executed = ok ? `${action} ${target.symbol}` : "观望（仓位/重复限制）";
+        if(ok){
+          executed = `${action} ${target.symbol}`;
+        }else{
+          const hs = sa.account.holdings || [];
+          const hasSame = hs.some(x=>String(x.symbol||"").toUpperCase()===String(target.symbol||"").toUpperCase());
+          if(hs.length >= MAX_HOLDINGS && !hasSame){
+            const reb = evaluateServiceRebalance(target, profile, action);
+            if(reb.should){
+              const closed = serviceClosePos(reb.outSymbol, "满仓调仓");
+              if(closed){
+                const reopen = serviceOpenPos(target, action);
+                if(reopen){
+                  executed = `调仓 ${reb.outSymbol}->${target.symbol}（${action}）`;
+                }else{
+                  action = "观望";
+                  executed = "观望（调仓后开仓失败）";
+                }
+              }else{
+                action = "观望";
+                executed = "观望（调仓平仓失败）";
+              }
+            }else{
+              action = "观望";
+              executed = `观望（满仓观察：${reb.reason}）`;
+            }
+          }else if(hasSame){
+            action = "观望";
+            executed = "观望（已持有同标的）";
+          }else{
+            action = "观望";
+            executed = "观望（仓位/资金限制）";
+          }
+        }
       }
     }
 
     const equity = updateServiceMetrics();
-    const mt = sa.account.metrics;
+    const rewardMeta = applyServiceReward({
+      top,
+      action,
+      executed,
+      route,
+      decisionSource,
+      profile,
+      autoClosed,
+      equityBefore,
+      equityAfter: equity,
+      realizedBefore,
+      maxDdBefore
+    });
     const closeTxt = autoClosed.length
       ? autoClosed.map(x=>`${x.symbol}${x.pnl>=0?"+":""}${fmt(x.pnl,2)}(${x.reason})`).join("；")
       : "无";
 
     const kernel = decisionSource === "agent" ? `Agent(${route})` : `Rules(${route})`;
-    const report = `【服务Agent】目标:${sa.goal}｜触发:${trigger}｜内核:${kernel}｜动作:${executed}｜自动平仓:${closeTxt}｜现金:${fmt(sa.account.cash,2)}｜持仓:${(sa.account.holdings||[]).length}/${MAX_HOLDINGS}｜净值:${fmt(equity,2)}｜累计PnL:${fmt(mt.realizedPnl||0,2)}｜最大回撤:${fmt(mt.maxDrawdownPct||0,2)}%｜依据:${reason}`;
+    const report = `【服务Agent】目标:${sa.goal}｜触发:${trigger}｜内核:${kernel}｜动作:${executed}｜自动平仓:${closeTxt}｜现金:${fmt(sa.account.cash,2)}｜持仓:${(sa.account.holdings||[]).length}/${MAX_HOLDINGS}｜净值:${fmt(equity,2)}｜累计PnL:${fmt(mt.realizedPnl||0,2)}｜最大回撤:${fmt(mt.maxDrawdownPct||0,2)}%｜奖励:${fmt(mt.rewardLast||0,2)}｜奖均:${fmt(mt.rewardAvg||0,2)}｜依据:${reason}`;
     mt.lastReport = report;
 
     const tickRecord = {
@@ -1434,6 +1622,10 @@
       executed,
       autoClosed,
       equity: Number(equity.toFixed(4)),
+      reward: Number(rewardMeta.reward||0),
+      rewardAvg: Number(mt.rewardAvg||0),
+      rewardPnlDelta: Number(rewardMeta.pnlDelta||0),
+      rewardDdDelta: Number(rewardMeta.ddDelta||0),
       cash: Number(Number(sa.account.cash||0).toFixed(4)),
       holdings: (sa.account.holdings||[]).length,
       decisionSource,
@@ -1453,7 +1645,9 @@
       const window = sa.memory.shortTerm.slice(0,5);
       const actStats = window.reduce((acc,x)=>{ acc[x.action] = (acc[x.action]||0)+1; return acc; }, {});
       const closeCount = window.reduce((a,x)=>a + (Array.isArray(x.autoClosed)?x.autoClosed.length:0), 0);
-      const fallbackReviewNote = `近${window.length}回合：冲关${actStats["冲关"]||0} / 小试${actStats["小试"]||0} / 观望${actStats["观望"]||0}，自动平仓${closeCount}次。`;
+      const rewardWindow = window.map(x=>Number(x.reward||0));
+      const rewardWinAvg = rewardWindow.length ? (rewardWindow.reduce((a,b)=>a+b,0) / rewardWindow.length) : 0;
+      const fallbackReviewNote = `近${window.length}回合：冲关${actStats["冲关"]||0} / 小试${actStats["小试"]||0} / 观望${actStats["观望"]||0}，自动平仓${closeCount}次，奖励均值${fmt(rewardWinAvg,2)}。`;
       const review = {
         turn: state.turn,
         goal: sa.goal,
@@ -1462,6 +1656,8 @@
         autoCloseCount: closeCount,
         realizedPnl: Number(Number(mt.realizedPnl||0).toFixed(2)),
         maxDrawdownPct: Number(Number(mt.maxDrawdownPct||0).toFixed(2)),
+        rewardAvg: Number(Number(mt.rewardAvg||0).toFixed(2)),
+        rewardLast: Number(Number(mt.rewardLast||0).toFixed(2)),
         source: decisionSource,
         route,
         note: String(decision.memory?.review || fallbackReviewNote)
@@ -1480,7 +1676,7 @@
           source: decisionSource,
           route,
           insight: String(decision.memory?.longTerm || fallbackInsight),
-          snapshot: `PnL ${fmt(review.realizedPnl,2)}｜MaxDD ${fmt(review.maxDrawdownPct,2)}%`
+          snapshot: `PnL ${fmt(review.realizedPnl,2)}｜MaxDD ${fmt(review.maxDrawdownPct,2)}%｜RewardAvg ${fmt(review.rewardAvg,2)}`
         };
         sa.memory.longTerm.unshift(lt);
         sa.memory.longTerm = sa.memory.longTerm.slice(0,80);
@@ -1982,6 +2178,10 @@
   }
 
   function finalizeRoundCapture(capture, check){
+    const sa = state.serviceAgent || {};
+    const saTick = (sa.memory?.shortTerm||[])[0];
+    const saMatched = saTick && Number(saTick.turn) === Number(state.turn);
+
     const rec = {
       turn: state.turn,
       time: new Date(capture.ts).toLocaleString(),
@@ -1997,9 +2197,25 @@
       top3: state.top3.map(x=>x.symbol),
       alert: state.alert,
       rumor: state.rumor,
+      marketRoute: String(state.marketMeta?.lastRoute || ""),
+      marketRouteReason: String(state.marketMeta?.lastRouteReason || ""),
+      sourceStatus: Object.assign({rank:"WARN",token:"WARN",audit:"WARN",signal:"WARN",meme:"WARN",address:"WARN"}, state.marketMeta?.sourceStatus || {}),
+      serviceDecisionRoute: saMatched ? String(saTick.decisionRoute||"") : "",
+      serviceDecisionSource: saMatched ? String(saTick.decisionSource||"") : "",
+      serviceLatencyMs: saMatched ? Number(saTick.agentLatencyMs||0) : 0,
+      serviceReward: saMatched ? Number(saTick.reward||0) : 0,
+      serviceError: String(sa?.agent?.lastError || ""),
       rulePass: check.pass,
       failed: [...check.failed],
       warns: [...check.warns],
+      affinity: {
+        "王破军": Number(state.social?.affinity?.["王破军"]||0),
+        "李守衡": Number(state.social?.affinity?.["李守衡"]||0),
+        "张明鉴": Number(state.social?.affinity?.["张明鉴"]||0),
+        "林静妍": Number(state.social?.affinity?.["林静妍"]||0),
+        "许轻盈": Number(state.social?.affinity?.["许轻盈"]||0),
+        "韩若规": Number(state.social?.affinity?.["韩若规"]||0)
+      },
       writeReceipt:["状态","流水","长期记忆","虾傲天知识","告警统计"]
     };
     state.memory.turnRecords.push(rec);
@@ -3037,6 +3253,72 @@
     return {action, chain, fresh, conflicts};
   }
 
+  function buildSkillEvidenceText(){
+    const top = state.top3?.[0];
+    const src = Object.assign({rank:"WARN",token:"WARN",audit:"WARN",signal:"WARN",meme:"WARN",address:"WARN"}, state.marketMeta?.sourceStatus || {});
+    const facts = (top && top.sourceFacts) ? top.sourceFacts : {};
+    const scores = Object.assign({rank:50,token:50,audit:50,signal:50,meme:50,address:50}, top?.sourceScores || {});
+    const route = String(state.marketMeta?.lastRoute || "-");
+
+    const scoreLine = `六源评分：rank ${fmt(scores.rank,1)}｜token ${fmt(scores.token,1)}｜audit ${fmt(scores.audit,1)}｜signal ${fmt(scores.signal,1)}｜meme ${fmt(scores.meme,1)}｜address ${fmt(scores.address,1)}`;
+
+    const factLine = [
+      `rank:${facts.rank || "-"}`,
+      `token:${facts.token || "-"}`,
+      `audit:${facts.audit || "-"}`,
+      `signal:${facts.signal || "-"}`,
+      `meme:${facts.meme || "-"}`,
+      `address:${facts.address || "-"}`
+    ].join("｜");
+
+    const miss = ["rank","token","audit","signal","meme","address"].filter(k=>String(src[k]||"WARN") !== "OK");
+    const completeText = miss.length ? `非完整六源（缺失 ${miss.join("/")}）` : "完整六源";
+
+    return `币安Skill六源评分：${top?`Top1=${top.symbol}`:"暂无Top1"}｜route=${route}｜${completeText}\n${scoreLine}\n事实证据：${factLine}`;
+  }
+
+  function buildConflictExplainText(){
+    const top = state.top3?.[0];
+    if(!top) return "决策冲突解释：暂无Top1，无法分析冲突。";
+
+    const advice = buildActionAdvice(top);
+    const chain = advice.chain.length ? advice.chain.join("；") : "无";
+    const conflicts = advice.conflicts.length ? advice.conflicts.map((x,i)=>`${i+1}.${x}`).join("；") : "无明显冲突";
+
+    return `决策冲突解释：Top1=${top.symbol}｜建议动作=${advice.action}｜新鲜度=${advice.fresh.label}\n冲突项：${conflicts}\n决策链：${chain}`;
+  }
+
+  function buildStabilityStatsText(){
+    const recent = (state.memory.turnRecords||[]).slice(-20);
+    if(!recent.length) return "稳定性统计：暂无回合样本（请先推进几回合）。";
+
+    const saShort = (state.serviceAgent?.memory?.shortTerm||[]).slice(0,20);
+    const routeList = saShort.map(x=>String(x.decisionRoute||""));
+    const latencyList = saShort.map(x=>Number(x.agentLatencyMs||0)).filter(n=>Number.isFinite(n) && n>0);
+
+    const liveCount = routeList.filter(r=>/^gateway:service-agent/.test(r)).length;
+    const fallbackCount = routeList.filter(r=>/fallback|stale|cache/.test(r)).length;
+    const timeoutCount = routeList.filter(r=>/busy|timeout/.test(r)).length + recent.filter(r=>/service-agent-(busy|timeout)/i.test(String(r?.serviceError||""))).length;
+
+    const avgLatency = latencyList.length ? (latencyList.reduce((a,b)=>a+b,0)/latencyList.length) : 0;
+
+    const srcRows = recent.map(r=>Object.assign({rank:"WARN",token:"WARN",audit:"WARN",signal:"WARN",meme:"WARN",address:"WARN"}, r?.sourceStatus || {}));
+    const fullSix = srcRows.filter(s=>[s.rank,s.token,s.audit,s.signal,s.meme,s.address].every(v=>v==="OK")).length;
+
+    const mkRoutes = recent.map(r=>String(r.marketRoute||""));
+    const marketFallback = mkRoutes.filter(r=>/stale|cache|fallback|front-direct/.test(r)).length;
+
+    return [
+      `稳定性统计（近${recent.length}回合）：`,
+      `- 六源完整率：${((fullSix/Math.max(1,recent.length))*100).toFixed(1)}%（6项全OK）`,
+      `- 服务实时命中率：${((liveCount/Math.max(1,routeList.length||1))*100).toFixed(1)}%`,
+      `- 服务回退率：${((fallbackCount/Math.max(1,routeList.length||1))*100).toFixed(1)}%`,
+      `- 市场回退率：${((marketFallback/Math.max(1,recent.length))*100).toFixed(1)}%`,
+      `- 平均Agent时延：${fmt(avgLatency,0)} ms`,
+      `- 超时/繁忙次数：${timeoutCount}`
+    ].join("\n");
+  }
+
   async function deepInspectTokenRow(row){
     if(!row) return null;
     const m = normalizeMarketItem(Object.assign({}, row, {
@@ -3569,6 +3851,40 @@
     return {k:chosen.k, main, sub, rej, act:chosen.act};
   }
 
+  function evaluateRivalRebalance(top){
+    const hs = getActorHoldings(state.rival);
+    if(!top || !hs.length) return {should:false, reason:"缺少可比较样本"};
+
+    if(hs.some(h=>h.symbol===top.symbol)){
+      return {should:false, reason:`已持有${top.symbol}`};
+    }
+
+    const topSc = score(top);
+    const topScore = Number.isFinite(Number(top.adj)) ? Number(top.adj) : Number(topSc.total||0);
+    const topRisk = Number.isFinite(Number(top.risk)) ? Number(top.risk) : Number(topSc.risk||50);
+
+    let weakest = null;
+    hs.forEach(h=>{
+      const row = state.market.find(x=>x.symbol===h.symbol) || h;
+      const sc = score(row);
+      const pnlPct = Number(h.entry)>0 ? ((Number(row.price||h.entry) - Number(h.entry||0)) / Number(h.entry||1)) * 100 : 0;
+      const holdingScore = Number(sc.total||0) + pnlPct*0.18;
+      if(!weakest || holdingScore < weakest.holdingScore){
+        weakest = {symbol:h.symbol, holdingScore, pnlPct};
+      }
+    });
+
+    if(!weakest) weakest = {symbol:hs[0].symbol, holdingScore:-999, pnlPct:0};
+
+    const edge = topScore - Number(weakest.holdingScore||0);
+    const should = edge >= 8 && topRisk <= 55;
+    const reason = should
+      ? `Top1优势${fmt(edge,1)}且风险${fmt(topRisk,1)}可控`
+      : `Top1优势不足（优势${fmt(edge,1)}，风险${fmt(topRisk,1)}）`;
+
+    return {should, reason, outSymbol:weakest.symbol, topSymbol:top.symbol, edge, topRisk};
+  }
+
   async function rivalTurn(){
     if(state.serviceAgent?.enabled){
       await runServiceAgentCycle("回合推进");
@@ -3579,9 +3895,41 @@
       if(top) log(`虾傲天（智囊）：建议关注 ${top.symbol}，当前优先${top.adj>=50?"小试/冲关":"小试/观望"}`);
       return;
     }
-    if(getActorHoldings(state.rival).length >= MAX_HOLDINGS) return;
+
     const top=state.top3[0];
-    if(!top) return;
+    const hs = getActorHoldings(state.rival);
+
+    if(hs.length >= MAX_HOLDINGS){
+      if(!top){
+        log("虾傲天：满仓观察，暂无可替换标的。", "warn");
+        recordRivalAction("满仓观察", "满仓且无Top标的", null);
+        return;
+      }
+
+      const reb = evaluateRivalRebalance(top);
+      if(!reb.should){
+        log(`虾傲天：满仓观察，暂不换仓（${reb.reason}）。`, "warn");
+        recordRivalAction("满仓观察", reb.reason, top.symbol);
+        return;
+      }
+
+      const closeOk = closePos("rival","满仓调仓",1,reb.outSymbol);
+      if(!closeOk){
+        log("虾傲天：满仓调仓失败，继续持仓观察。", "warn");
+        recordRivalAction("满仓观察", "满仓调仓失败", top.symbol);
+        return;
+      }
+
+      log(`虾傲天：满仓调仓 ${reb.outSymbol} → ${top.symbol}（${reb.reason}）`, "good");
+      recordRivalAction("调仓", `满仓调仓 ${reb.outSymbol}->${top.symbol}`, top.symbol);
+      openPos("rival",0,"小试");
+      return;
+    }
+
+    if(!top){
+      log("虾傲天：暂无可用Top信号，先观察。", "warn");
+      return;
+    }
     const r = rivalReason(top);
     log(`虾傲天：${r.main} ${r.sub} ${r.rej}`);
     recordRivalAction(r.act, r.main, top.symbol);
@@ -3880,6 +4228,108 @@
     render();
   }
 
+  function buildAffinityProfile(affInput=null){
+    const aff = normalizeAffinityMap(affInput || state.social?.affinity || {});
+    const roles = [
+      {name:"王破军", dim:"进攻", value:Number(aff["王破军"]||0)},
+      {name:"李守衡", dim:"风控", value:Number(aff["李守衡"]||0)},
+      {name:"张明鉴", dim:"数据", value:Number(aff["张明鉴"]||0)},
+      {name:"林静妍", dim:"稳健", value:Number(aff["林静妍"]||0)},
+      {name:"许轻盈", dim:"兑现", value:Number(aff["许轻盈"]||0)},
+      {name:"韩若规", dim:"纪律", value:Number(aff["韩若规"]||0)}
+    ];
+    const total = Math.max(1, roles.reduce((a,b)=>a+Math.max(0, b.value),0));
+    const withPct = roles.map(r=>Object.assign({}, r, {pct:Math.max(0, r.value)/total*100}));
+    const sorted = [...withPct].sort((a,b)=>b.value-a.value);
+
+    const attack = (Number(aff["王破军"]||0) + Number(aff["许轻盈"]||0)) / 2;
+    const control = (Number(aff["李守衡"]||0) + Number(aff["林静妍"]||0) + Number(aff["韩若规"]||0)) / 3;
+    const research = Number(aff["张明鉴"]||0);
+
+    let style = "均衡配置型";
+    let styleReason = "进攻、风控与数据三边分布接近，说明你更偏向平衡配置。";
+
+    if(attack >= control + 6 && attack >= research + 4){
+      style = "机会猎手型";
+      styleReason = "你更愿意抓机会和兑现收益，倾向快进快出。";
+    }else if(control >= attack + 6 && control >= research - 2){
+      style = "稳健复利型";
+      styleReason = "你对回撤和纪律更敏感，倾向先活下来再慢慢赚。";
+    }else if(research >= attack + 5 && research >= control + 3){
+      style = "理性研究型";
+      styleReason = "你更依赖数据确认，不轻易凭情绪开仓。";
+    }else if(attack >= control + 3){
+      style = "进攻择时型";
+      styleReason = "你偏进攻，但会看节奏，属于“看准窗口就上”。";
+    }else if(control >= attack + 3){
+      style = "防守风控型";
+      styleReason = "你优先控制风险，宁可少赚也不愿大回撤。";
+    }
+
+    return {
+      roles: withPct,
+      sorted,
+      style,
+      styleReason,
+      attack,
+      control,
+      research
+    };
+  }
+
+  function buildAffinityTrend(detailed, profile){
+    const recWithAff = (detailed||[]).filter(r=>r && r.affinity && typeof r.affinity === "object").slice(-20);
+    if(recWithAff.length >= 2){
+      const start = recWithAff[0].affinity;
+      const end = recWithAff[recWithAff.length-1].affinity;
+      const dAttack = (((end["王破军"]||0)+(end["许轻盈"]||0)) - ((start["王破军"]||0)+(start["许轻盈"]||0))) / 2;
+      const dControl = (((end["李守衡"]||0)+(end["林静妍"]||0)+(end["韩若规"]||0)) - ((start["李守衡"]||0)+(start["林静妍"]||0)+(start["韩若规"]||0))) / 3;
+      const dResearch = (end["张明鉴"]||0) - (start["张明鉴"]||0);
+      const recentProfile = buildAffinityProfile(end);
+
+      let move = "整体风格稳定";
+      if(dAttack >= dControl + 2 && dAttack >= dResearch + 1) move = "近期风格向进攻侧偏移";
+      else if(dControl >= dAttack + 2 && dControl >= dResearch - 0.5) move = "近期风格向风控稳健侧偏移";
+      else if(dResearch >= dAttack + 1.5 && dResearch >= dControl + 1) move = "近期风格向数据研究侧偏移";
+
+      return {
+        ok:true,
+        sample: recWithAff.length,
+        recentStyle: recentProfile.style,
+        move,
+        deltas: {attack:dAttack, control:dControl, research:dResearch}
+      };
+    }
+
+    const recentChanges = (state.social?.lastChanges || []).slice(-8);
+    if(recentChanges.length){
+      const score = {attack:0, control:0, research:0};
+      recentChanges.forEach(c=>{
+        const n = String(c?.name||"");
+        const d = Number(c?.delta||0);
+        if(n === "王破军" || n === "许轻盈") score.attack += d;
+        else if(n === "李守衡" || n === "林静妍" || n === "韩若规") score.control += d;
+        else if(n === "张明鉴") score.research += d;
+      });
+
+      let move = "近期风格变化不大";
+      if(score.attack >= score.control + 2 && score.attack >= score.research + 1) move = "近期更偏进攻与机会捕捉";
+      else if(score.control >= score.attack + 2 && score.control >= score.research) move = "近期更偏风控与纪律";
+      else if(score.research >= score.attack + 1 && score.research >= score.control + 1) move = "近期更偏数据确认";
+
+      return {
+        ok:true,
+        sample: recentChanges.length,
+        recentStyle: "近期变化（由最近好感变化估算）",
+        move,
+        deltas: score,
+        fallback:true
+      };
+    }
+
+    return {ok:false, sample:0, recentStyle:"样本不足", move:"暂无足够数据判断趋势", deltas:{attack:0,control:0,research:0}};
+  }
+
   function buildReviewSummary(){
     const detailed = state.memory.turnRecords;
     const archived = state.memory.archives;
@@ -3900,6 +4350,41 @@
     archived.forEach(a=>{ archiveRounds += a.rounds; archiveDelta += a.totalDelta; });
     const detailedDelta = detailed.reduce((a,b)=>a+b.cashDelta,0);
 
+    const profile = buildAffinityProfile();
+    const affinityTrend = buildAffinityTrend(detailed, profile);
+    const roleLines = profile.roles.map(r=>`- ${r.name}（${r.dim}）：${fmt(r.value,0)}（占比${r.pct.toFixed(1)}%）`);
+    const leadA = profile.sorted[0];
+    const leadB = profile.sorted[1];
+
+    const trendText = avgDelta > 0
+      ? "最近20回合整体在慢慢往上走，说明你的节奏大方向是对的。"
+      : (avgDelta < 0
+        ? "最近20回合整体在回撤，说明当前节奏需要收一收。"
+        : "最近20回合整体基本打平，策略稳定但进攻效率一般。");
+
+    const disciplineText = passRate >= 0.9
+      ? "规则执行很稳，纪律性是你当前最大的护城河。"
+      : (passRate >= 0.75
+        ? "规则执行还可以，但偶尔会冲动，关键回合要更克制。"
+        : "规则执行偏松，建议先把“少犯错”放在“赚快钱”前面。");
+
+    const actionText = winCount > loseCount
+      ? "你近期胜场多于负场，说明策略有边际优势。"
+      : (winCount < loseCount
+        ? "你近期负场偏多，建议先降杠杆、缩仓位，优先找回胜率。"
+        : "你近期胜负接近，说明策略处于拉锯期，重在控制回撤。");
+
+    const plainAdvice = [];
+    if(profile.style === "机会猎手型" || profile.style === "进攻择时型"){
+      plainAdvice.push("你是敢出手的人，优点是抓机会快；但别满仓冲，留点子弹给下一波。", "建议把“冲关”仓位再降10%-20%，先保证连续可玩。" );
+    }else if(profile.style === "稳健复利型" || profile.style === "防守风控型"){
+      plainAdvice.push("你现在更像稳扎稳打型，回撤控制会比收益速度更优秀。", "可以在高把握时增加一次“小试”，提高资金利用率。" );
+    }else if(profile.style === "理性研究型"){
+      plainAdvice.push("你决策前会看数据，这是优点；但也要防止“过度等待”错过行情。", "当多信号同向时，允许自己更果断一点。" );
+    }else{
+      plainAdvice.push("你的风格比较均衡，说明你在主动找“进攻与防守”的平衡点。", "后续重点是固定一套节奏，减少来回切风格造成的损耗。" );
+    }
+
     return [
       "【复盘总结】",
       `当前回合：${state.turn}`,
@@ -3913,10 +4398,27 @@
       "【常见关注标的（近20回合Top3频次）】",
       topFocus,
       "",
+      "【同门好感画像（投资风格）】",
+      ...roleLines,
+      `风格判定：${profile.style}（主导：${leadA?.name||"-"} + ${leadB?.name||"-"}）`,
+      `画像说明：${profile.styleReason}`,
+      "",
+      "【风格变化趋势（最近20回合 vs 全局）】",
+      `全局画像：${profile.style}`,
+      `近期倾向：${affinityTrend.recentStyle}`,
+      `变化结论：${affinityTrend.move}`,
+      `变化量：进攻${affinityTrend.deltas.attack>=0?"+":""}${fmt(affinityTrend.deltas.attack,1)}｜风控${affinityTrend.deltas.control>=0?"+":""}${fmt(affinityTrend.deltas.control,1)}｜数据${affinityTrend.deltas.research>=0?"+":""}${fmt(affinityTrend.deltas.research,1)}${affinityTrend.fallback?"（基于最近好感变化估算）":""}`,
+      "",
       "【长期累计】",
       `明细回合：${detailed.length}｜归档回合：${archiveRounds}`,
       `累计净变化（明细+归档）：${archiveDelta + detailedDelta >=0?"+":""}${fmt(archiveDelta + detailedDelta,2)}`,
       `归档块数量：${archived.length}`,
+      "",
+      "【分析解读】",
+      `- ${trendText}`,
+      `- ${disciplineText}`,
+      `- ${actionText}`,
+      ...plainAdvice.map(t=>`- ${t}`),
       "",
       "【最近长期记忆（前5条）】",
       ...(state.memory.longTerm.slice(0,5).map(m=>`- [T${m.turn}] ${m.text}`)),
@@ -4361,7 +4863,8 @@
         `服务账户持仓：${(sa.account.holdings||[]).length}/${MAX_HOLDINGS}`,
         `累计交易：${mt.trades||0}（胜${mt.wins||0} / 负${mt.losses||0}）`,
         `累计已实现PnL：${fmt(mt.realizedPnl||0,2)}`,
-        `最大回撤：${fmt(mt.maxDrawdownPct||0,2)}%`
+        `最大回撤：${fmt(mt.maxDrawdownPct||0,2)}%`,
+        `奖励函数：最新${fmt(mt.rewardLast||0,2)}｜均值${fmt(mt.rewardAvg||0,2)}｜累计${fmt(mt.rewardScore||0,2)}（样本${mt.rewardSamples||0}）`
       ];
       return openModal("虾傲天服务模式", lines.join("\n"));
     }
@@ -4410,7 +4913,7 @@
         ? "无"
         : `${Math.round(cacheAgeMs/1000)}s${cacheAgeMs<=SERVICE_AGENT_DECISION_CACHE_TTL_MS?"(fresh)":"(stale)"}`;
       const cooldownRemainSec = Math.max(0, Math.ceil((Number(sa.agent?.cooldownUntil||0) - now())/1000));
-      const recent = (sa.memory.shortTerm||[]).slice(0,8).map((x,i)=>`${i+1}. T${x.turn} ${x.executed}｜净值${fmt(x.equity,2)}｜${x.trigger}`).join("\n") || "暂无";
+      const recent = (sa.memory.shortTerm||[]).slice(0,8).map((x,i)=>`${i+1}. T${x.turn} ${x.executed}｜净值${fmt(x.equity,2)}｜奖励${fmt(x.reward||0,2)}｜${x.trigger}`).join("\n") || "暂无";
       return openModal("虾傲天服务总结",[
         `服务模式：${sa.enabled?"开启":"关闭"}｜目标：${sa.goal}`,
         `决策内核：${sa.agent?.enabled?`Agent优先（${sa.agent.lastRoute||"待命"}）`:"规则模式"}${sa.agent?.lastError?`｜最近回退:${sa.agent.lastError}`:""}`,
@@ -4419,6 +4922,7 @@
         `累计交易：${mt.trades||0}（胜${mt.wins||0} / 负${mt.losses||0}）`,
         `累计已实现PnL：${fmt(mt.realizedPnl||0,2)}`,
         `最大回撤：${fmt(mt.maxDrawdownPct||0,2)}%`,
+        `奖励函数：最新${fmt(mt.rewardLast||0,2)}｜均值${fmt(mt.rewardAvg||0,2)}｜累计${fmt(mt.rewardScore||0,2)}（样本${mt.rewardSamples||0}）｜最优${fmt(mt.rewardBest||0,2)}｜最差${fmt(mt.rewardWorst||0,2)}`,
         "",
         "【最近服务动作】",
         recent
@@ -4442,8 +4946,8 @@
     if(cmd==="查看虾傲天记忆 服务"){
       ensureServiceAgentState();
       const sa = state.serviceAgent;
-      const short = (sa.memory.shortTerm||[]).slice(0,12).map((x,i)=>`${i+1}. T${x.turn} ${x.executed}｜净值${fmt(x.equity,2)}｜依据:${x.report.split("｜依据:")[1]||"-"}`).join("\n") || "暂无";
-      const review = (sa.memory.reviewHistory||[]).slice(0,8).map((x,i)=>`${i+1}. T${x.turn} [${x.source||"rules"}] ${x.note}｜PnL ${fmt(x.realizedPnl,2)}｜MaxDD ${fmt(x.maxDrawdownPct,2)}%`).join("\n") || "暂无";
+      const short = (sa.memory.shortTerm||[]).slice(0,12).map((x,i)=>`${i+1}. T${x.turn} ${x.executed}｜净值${fmt(x.equity,2)}｜奖励${fmt(x.reward||0,2)}｜依据:${x.report.split("｜依据:")[1]||"-"}`).join("\n") || "暂无";
+      const review = (sa.memory.reviewHistory||[]).slice(0,8).map((x,i)=>`${i+1}. T${x.turn} [${x.source||"rules"}] ${x.note}｜PnL ${fmt(x.realizedPnl,2)}｜MaxDD ${fmt(x.maxDrawdownPct,2)}%｜RewardAvg ${fmt(x.rewardAvg||0,2)}`).join("\n") || "暂无";
       const long = (sa.memory.longTerm||[]).slice(0,8).map((x,i)=>`${i+1}. T${x.turn} [${x.source||"rules"}] ${x.insight}（${x.snapshot}）`).join("\n") || "暂无";
       return openModal("虾傲天记忆（服务）", `【短期记忆】\n${short}\n\n【周期复盘】\n${review}\n\n【长期记忆】\n${long}`);
     }
@@ -4717,7 +5221,9 @@
     }
 
     if(cmd==="查看好感度"){
-      const lines = Object.entries(state.social.affinity||{}).map(([k,v])=>`- ${k}: ${fmt(v,0)}`);
+      const aff = normalizeAffinityMap(state.social?.affinity || {});
+      state.social.affinity = aff;
+      const lines = AFFINITY_KEYS.map(k=>`- ${k}: ${fmt(Number(aff[k]||0),0)}`);
       const latest = state.runtime.lastAffinitySummary || "好感变化：无";
       return openModal("好感度", `${lines.join("\n")}\n\n${latest}`);
     }
@@ -4953,8 +5459,11 @@
           : (routeRaw==="front-direct:main-rank" ? "front-direct(main)"
             : (routeRaw==="front-direct:fallback-rank" ? "front-direct(backup)"
               : routeRaw))));
-    $("#dataHealth").textContent = `数据健康：${state.dataHealth.status}（rank:${state.dataHealth.sources.rank} token:${state.dataHealth.sources.token} audit:${state.dataHealth.sources.audit} signal:${state.dataHealth.sources.signal} meme:${state.dataHealth.sources.meme} address:${state.dataHealth.sources.address}）`;
-    $("#confidence").textContent = `可信度：${state.dataHealth.confidence}｜数据源：${providerText}(${rankModeText})｜命中：${routeText}｜运行模式：${runtimeModeText}｜最近同步：${syncText}`;
+    const fresh = getFreshnessMeta();
+    const srcVals = Object.values(Object.assign({rank:"WARN",token:"WARN",audit:"WARN",signal:"WARN",meme:"WARN",address:"WARN"}, state.dataHealth?.sources || {}));
+    const abnormalCount = srcVals.filter(v=>v!=="OK").length;
+    $("#dataHealth").textContent = `数据健康：${state.dataHealth.status}｜可信度：${state.dataHealth.confidence}｜新鲜度：${fresh.label}（${fresh.detail}）｜异常源：${abnormalCount}/6`;
+    $("#confidence").textContent = `数据源：${providerText}(${rankModeText})｜命中：${routeText}｜运行模式：${runtimeModeText}｜最近同步：${syncText}`;
     if(state.marketMeta?.lastRouteReason && routeText !== "gateway-skill"){
       const rr = String(state.marketMeta.lastRouteReason);
       const show = rr.length > 90 ? `${rr.slice(0,90)}…` : rr;
@@ -4968,6 +5477,15 @@
     if(state.runtime?.lastSaveError){
       $("#confidence").textContent += `｜存档：${state.runtime.lastSaveError}`;
     }
+
+    const skillEvidenceEl = $("#skillEvidence");
+    if(skillEvidenceEl) skillEvidenceEl.textContent = buildSkillEvidenceText();
+
+    const conflictExplainEl = $("#conflictExplain");
+    if(conflictExplainEl) conflictExplainEl.textContent = buildConflictExplainText();
+
+    const stabilityStatsEl = $("#stabilityStats");
+    if(stabilityStatsEl) stabilityStatsEl.textContent = buildStabilityStatsText();
   }
 
   function renderLog(){
@@ -5013,7 +5531,8 @@
     $("#statusRivalXp").textContent = fmt(state.rival.xp||0,0);
     $("#statusRivalRealm").textContent = rivalRealm;
 
-    const aff = state.social?.affinity || {};
+    const aff = normalizeAffinityMap(state.social?.affinity || {});
+    state.social.affinity = aff;
     $("#aff_luchen").textContent = fmt(Number(aff["王破军"]||0),0);
     $("#aff_shenyan").textContent = fmt(Number(aff["李守衡"]||0),0);
     $("#aff_guxinghe").textContent = fmt(Number(aff["张明鉴"]||0),0);

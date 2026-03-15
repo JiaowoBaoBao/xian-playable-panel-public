@@ -15,8 +15,19 @@
 ## 1) 准备条件
 
 - 已安装 OpenClaw 并可访问本地 Gateway
-- 已安装 Binance 相关 skills（至少 `crypto-market-rank`）
+- 已安装 Binance 相关 skills（建议安装完整六源）
 - Node.js 18+
+
+### 本产品使用的 6 个 Binance Skills（六源）
+
+1. `crypto-market-rank`（rank）
+2. `query-token-info`（token）
+3. `query-token-audit`（audit）
+4. `trading-signal`（signal）
+5. `meme-rush`（meme）
+6. `query-address-info`（address）
+
+> 在面板的「校验面板」中可查看：数据健康、币安Skill六源评分、决策冲突解释、稳定性统计。
 
 ## 2) 本地配置
 
